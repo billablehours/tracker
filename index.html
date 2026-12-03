@@ -373,6 +373,11 @@ svg.ic{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;str
 .pto-allset-sm.done{background:var(--green);border-color:var(--green);color:#fff}
 .theme-btn.office-active{background:#fff3cd;color:#8a6d1a}
 [data-theme="dark"] .theme-btn.office-active{background:#3a2f17;color:#f3e3c2}
+.cat-row{display:flex;flex-wrap:wrap;gap:6px}
+.cat-chip{background:var(--bg);border:1px solid var(--border2);color:var(--text-secondary);border-radius:99px;padding:5px 11px;font-size:12px;font-weight:500;cursor:pointer;font-family:'DM Sans',sans-serif;line-height:1.2}
+.cat-chip:hover{border-color:var(--cc,var(--blue));color:var(--cc,var(--blue))}
+.cat-chip.active{background:var(--cc,var(--blue));border-color:var(--cc,var(--blue));color:#fff}
+.cat-badge{display:inline-block;margin-top:4px;font-size:11px;font-weight:600;color:var(--cc,var(--blue));border:1px solid var(--cc,var(--blue));border-radius:99px;padding:1px 8px}
 .office-blur{filter:blur(7px);cursor:default;transition:filter .15s;user-select:none}
 </style>
 </head>
@@ -1647,6 +1652,17 @@ ${renderTopNav()}
         <button class="btn-primary" onclick="saveCfgWithFeedback()" style="margin-bottom:0">${ic.gear} Save settings</button>
         <span id="cfg-saved-msg" style="display:none;color:var(--green);font-size:13px;margin-left:10px;font-weight:500">Saved ✓</span>
         <div class="divider"></div>
+        <details ${S.accOpen.wt?'open':''} ontoggle="S.accOpen.wt=this.open" style="margin-bottom:6px">
+          <summary style="cursor:pointer;font-weight:600;font-size:14px;padding:6px 0;user-select:none">WHR tags <span style="font-weight:400;color:var(--text-secondary);font-size:13px">&middot; keywords used to pick a tag automatically</span></summary>
+          <div class="field-hint" style="margin:8px 0 12px">The tag with the most matching keywords wins (ties go to the tag higher in this order: Incidents, Coordination, Features, Architecture, Environment, Configuration). A keyword matches from the start of a word, so <em>deploy</em> also matches <em>deployment</em>.</div>
+          ${getWhrCats().map(cc=>`<details ${(S.whrOpen||{})[cc.k]?'open':''} ontoggle="(S.whrOpen=S.whrOpen||{})['${cc.k}']=this.open" style="border:1px solid var(--border);border-left:4px solid ${cc.color};border-radius:var(--radius);padding:8px 12px;margin-bottom:8px">
+            <summary title="${esc(catTip(cc))}" style="cursor:pointer;font-weight:500;font-size:14px;user-select:none">${esc(cc.chip)} <span style="font-weight:400;color:var(--text-hint);font-size:12px">&middot; ${(cc.kw||[]).length} keywords</span></summary>
+            <textarea id="wt-kw-${cc.k}" style="height:90px;margin-top:8px" placeholder="keyword one, keyword two, ...">${esc((cc.kw||[]).join(', '))}</textarea>
+          </details>`).join('')}
+          <button class="btn-primary" onclick="saveWhrTags()" style="margin-bottom:0;margin-top:4px">${ic.gear} Save keywords</button>
+          <button class="btn-secondary" onclick="resetWhrTags()" style="margin-left:8px;margin-top:4px">Reset to defaults</button>
+        </details>
+        <div class="divider"></div>
         <p class="sec-label">Data storage</p>
         <div class="data-warn"${FS_STATE.connected?' style="border-color:var(--green)"':FS_STATE.needsReconnect?' style="border-color:var(--amber)"':''}>
           <svg class="ic" viewBox="0 0 24 24" style="color:${FS_STATE.connected?'var(--green)':'var(--amber)'};flex-shrink:0;margin-top:1px">${FS_STATE.connected?'<polyline points="20 6 9 17 4 12"/>':'<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>'}</svg>
@@ -1811,6 +1827,7 @@ function renderDetail(app){
             <div>
               <span class="entry-hrs">${e.hours}h</span><span class="entry-rev${S.officeMode?' office-blur':''}">${fmtMoney(e.hours*r)}</span>
               ${e.desc?`<div class="entry-desc">${esc(e.desc)}</div>`:''}
+              ${e.cat?`<span class="cat-badge" style="--cc:${catColor(e.cat)}">${esc(catLabel(e.cat))}</span>`:''}
             </div>
             <div class="entry-actions">
               ${arch?'':`<button class="btn-ghost" onclick="copyEntryToToday('${c.id}','${e.id}')" title="Copy to today">${ic.copy}</button>`}
@@ -1862,6 +1879,7 @@ ${renderTopNav()}
       <h2>Time entries</h2>
       <div style="display:flex;gap:8px">
         ${arch?'':`<button class="btn-secondary" onclick="copyWeeklyComments('${c.id}')">${ic.clipboard} Copy weekly comments</button>`}
+        ${arch?'':`<button class="btn-secondary" onclick="openWhr('${c.id}')">${ic.clipboard} Copy WHR Comments</button>`}
         ${arch?'':`<button class="btn-primary" onclick="openAddEntry('${c.id}')">${ic.plus} Add time entry</button>`}
       </div>
     </div>
@@ -1968,6 +1986,13 @@ function renderModal(app){
     const c=findC(m.cid),r=rate(c);
     const entry=m.eid?getE(m.cid,S.year,S.month).find(e=>e.id===m.eid):{hours:0.5,date:(m._qdate||today()),desc:(m._qdesc||'')};
     const h=S.mh;
+    if(m._cat===undefined){
+      const _sg=whrSuggest(entry.desc||(m.fromTimer?S._timerComment:'')||'');
+      m._cat=entry.cat||_sg.k;
+      m._catManual=!!entry.cat;
+      m._catHits=entry.cat?[]:_sg.hits;
+    }
+    const catChips=getWhrCats().map(cc=>`<button type="button" class="cat-chip${m._cat===cc.k?' active':''}" data-cat="${cc.k}" title="${esc(catTip(cc))}" style="--cc:${cc.color}" onclick="setEntryCat('${cc.k}')">${cc.chip}</button>`).join('');
     const {monday:wkMon}=getFullWeekRange();
     const DAY_ABBR=['Sat','Sun','Mon','Tue','Wed','Thu','Fri'];
     let dayBtns='';
@@ -1982,7 +2007,7 @@ function renderModal(app){
       <div class="field"><label>Customer</label>${m.quick
         ?`<select id="m-qcust" onchange="quickSetCustomer(this.value)">${S.active.map(cu=>`<option value="${cu.id}" ${cu.id===m.cid?'selected':''}>${esc(cu.name)}</option>`).join('')}</select>
         <button type="button" class="btn-secondary" style="margin-top:8px;width:100%" onclick="quickStartTimer('${m.cid}')">${timerGet(m.cid)&&timerGet(m.cid).running?'&#9201; Timer running &middot; view':'&#9654; Start live timer'}</button>`
-        :`<div class="cpill"><div class="c-dot" style="background:${colorForCustomer(c.id)}"></div>${esc(c.name)} &middot; <span class="${S.officeMode?'office-blur':''}">${fmtMoney(r)}/hr</span></div>`}</div>
+        :`<div class="cpill"><div class="c-dot" style="background:${colorForCustomer(c.id)}"></div>${esc(c.name)}</div>`}</div>
       <div class="field"><label>Date</label>
         <div class="day-btn-row" style="display:flex;gap:4px;margin-bottom:8px">${dayBtns}</div>
         <input id="m-date" type="date" value="${entry.date||today()}" onchange="syncDayBtns(this.value)">
@@ -1995,12 +2020,21 @@ function renderModal(app){
         </div>
         <div class="quick-grid">${QUICK.map(q=>`<button class="quick-btn${h===q?' active':''}" onclick="setH(${q})">${q}h</button>`).join('')}</div>
       </div>
-      <div class="field"><label>Description (optional)</label><textarea id="m-desc" placeholder="What did you work on?">${esc(entry.desc||(m.fromTimer?S._timerComment:'')||'')}</textarea></div>
+      <div class="field"><label>Description (optional)</label><textarea id="m-desc" placeholder="What did you work on?" oninput="entryDescInput()">${esc(entry.desc||(m.fromTimer?S._timerComment:'')||'')}</textarea></div>
+      <div class="field"><label>Category (optional &middot; auto-suggested from the description)</label><div class="cat-row" id="m-cats">${catChips}</div><div id="m-cat-why" style="font-size:11px;color:var(--text-hint);margin-top:6px">${catWhy(m)}</div></div>
       <div class="modal-actions">
         <button class="btn-cancel-m" onclick="closeModal()">Cancel</button>
         ${m.eid?'':`<button class="btn-secondary" style="margin-right:auto" onclick="saveEntry('${m.cid}','',true)">Save &amp; add another</button>`}
         <button class="btn-ok-m" onclick="saveEntry('${m.cid}','${m.eid||''}')">${m.eid?'Save changes':'Add entry'}</button>
       </div>
+    </div>`;
+  } else if(m.type==='whr'){
+    const wsStart=whrWeekStart(today()),wsEnd=whrWeekEnd(wsStart);
+    inner=`<div class="modal" style="max-width:560px">
+      <div class="modal-header"><h2>WHR Comments</h2><button class="btn-ghost" onclick="closeModal()">${ic.x}</button></div>
+      <div class="field"><label>All entries of this week, consolidated by tag (editable)</label>
+        <textarea id="w-out" spellcheck="false" style="height:320px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;line-height:1.6">${esc(whrBuild(m.cid,wsStart,wsEnd))}</textarea></div>
+      <div class="modal-actions"><button class="btn-cancel-m" onclick="closeModal()">Close</button><button class="btn-ok-m" onclick="whrCopy()">Copy</button></div>
     </div>`;
   } else if(m.type==='revenue'){
     const vc=visibleCustomers();
@@ -2200,7 +2234,7 @@ function renderModal(app){
       </div>
     </div>`;
   }
-  app.innerHTML=`<div class="overlay" onclick="if(event.target===this)closeModal()">${inner}</div>`;
+  app.innerHTML=`<div class="overlay" onmousedown="window._ovDown=(event.target===this)" onclick="if(event.target===this&&window._ovDown)closeModal();window._ovDown=false">${inner}</div>`;
 }
 
 function toggleTheme(){
@@ -2428,7 +2462,7 @@ function copyEntryToToday(cid,eid){
   const now=new Date();
   const ty=now.getFullYear(),tm=now.getMonth();
   const arr=getE(cid,ty,tm);
-  arr.push({id:uid(),date:today(),hours:src.hours,desc:src.desc||''});
+  arr.push({id:uid(),date:today(),hours:src.hours,desc:src.desc||'',cat:src.cat||''});
   setE(cid,ty,tm,arr);
   saveEntries();
   S.year=ty;S.month=tm;
@@ -2520,6 +2554,136 @@ function fallbackCopy(text,msg){
 
 function openAddCustomer(){_pendingLogo=undefined;S.modal={type:'customer'};render();}
 function openEditCustomer(id){_pendingLogo=undefined;S.modal={type:'customer',id};render();}
+
+/* ---------------- WHR tags (value-reporting template) ---------------- */
+// Display order = order of the manager's template. "pri" only breaks ties when
+// two tags match the same number of keywords (lower number wins).
+const WHR_DEFAULT_CATS=[
+  {k:'inc',pri:0,chip:'Incidents',head:'Incidents',color:'#dc2626',desc:'Reactive work focused on diagnosing, mitigating, and resolving unplanned service disruptions, outages, or degraded performance to restore normal operations as quickly as possible.',ex:'"Report not show", "User cant see"',kw:['incident','not show',"can't see",'cant see','cannot see','unable to see','error','issue','bug','not working',"doesn't work",'doesnt work','broken','fail','outage','downtime','fix','troubleshoot','investigat','diagnos']},
+  {k:'feat',pri:2,chip:'Features/Releases/Deployment',head:'Features/Releases/Deployment',color:'#7c3aed',desc:'Planned engineering or deployment work involving the delivery of new functionality, changes, or scheduled system updates into staging and production environments.',ex:'RIA, Internal Customer release, Feature adoption, FEF',kw:['ria','release','deploy','fef','adoption','go live','go-live','golive','feature','package','vpk']},
+  {k:'conf',pri:5,chip:'Configuration',head:'Configuration',color:'#1860a8',desc:'Changes executed in the system\'s logical structure.',ex:'',kw:['configure','configuration','picklist','field','page layout','layout rule','doctype','doc type','object type','claim','validation','notification template','lifecycle','workflow','wf','permission set','security profile','sharing rule','role','report','dashboard','tab']},
+  {k:'arch',pri:3,chip:'Architecture/Design',head:'Architecture/Design',color:'#0d9488',desc:'High-level technical planning, solution modeling, and structural improvements aimed at ensuring long-term scalability, security, reliability, and time-efficiency.',ex:'Lifecycle design, WF design, USR setup design',kw:['design','architect','solution','blueprint','data model','modeling']},
+  {k:'env',pri:4,chip:'Environment/Users Management',head:'Environment/Users Management',color:'#d97706',desc:'Routine provisioning of non-production environments, maintenance, and user governance.',ex:'Refresh, User activation and inactivation, Data Load',kw:['refresh','sandbox','activate','deactivate','inactivation','activation','licence','data load','data migration','data work','data import','data export','data clean','dataloader','password','unlock','user management','user access','new user','create user','created user','add user','added user','remove user','delete user','disable user','user creation']},
+  {k:'coord',pri:1,chip:'Coordination',head:'Coordination',color:'#64748b',desc:'Cross-functional communication, governance, planning, and stakeholder alignment required to keep service delivery running smoothly.',ex:'Meetings, Emails, Visits, Alignments',kw:['meeting','call','sync','standup','stand-up','1:1','catch-up','email','e-mail','visit','align','discussion','follow up','follow-up','teams','daily call','weekly call']}
+];
+// Tags in use = defaults overridden by whatever was saved in Settings
+function getWhrCats(){
+  // Only the keywords can be customised. Saved lists from the old tag editor
+  // (no version stamp) are ignored so the corrected defaults apply.
+  const saved=S.cfg&&S.cfg.whrCatsV===2&&Array.isArray(S.cfg.whrCats)?S.cfg.whrCats:null;
+  return WHR_DEFAULT_CATS.map(d=>{
+    const sv=saved?saved.find(x=>x&&x.k===d.k):null;
+    return sv&&Array.isArray(sv.kw)?{...d,kw:sv.kw}:d;
+  });
+}
+function catTip(c){return c.desc+(c.ex?'\n\nExamples: '+c.ex:'');}
+function catObj(k){return getWhrCats().find(c=>c.k===k)||null;}
+function catLabel(k){const c=catObj(k);return c?c.chip:'';}
+function catColor(k){const c=catObj(k);return c?c.color:'var(--blue)';}
+function whrNorm(t){return String(t||'').toLowerCase().replace(/[\u2018\u2019]/g,"'");}
+const _whrReCache={};
+function whrKwRe(kw){
+  const key=whrNorm(kw).trim();
+  if(!_whrReCache[key])_whrReCache[key]=new RegExp('(?:^|[^a-z0-9])'+key.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'i');
+  return _whrReCache[key];
+}
+// Each matching keyword = 1 point; most points wins; ties go to the lower "pri".
+function whrSuggest(text){
+  const t=whrNorm(text).trim();
+  if(!t)return {k:'',hits:[]};
+  let best='',bestScore=0,bestPri=99,bestHits=[];
+  getWhrCats().forEach(c=>{
+    const hits=(c.kw||[]).filter(kw=>String(kw).trim()&&whrKwRe(kw).test(t));
+    if(hits.length>bestScore||(hits.length===bestScore&&hits.length>0&&c.pri<bestPri)){
+      bestScore=hits.length;best=c.k;bestPri=c.pri;bestHits=hits;
+    }
+  });
+  return {k:best,hits:bestHits};
+}
+function suggestCat(text){return whrSuggest(text).k;}
+function catWhy(m){
+  if(m._catManual&&m._cat)return 'Tag set on this entry';
+  if(m._cat&&m._catHits&&m._catHits.length)return 'Auto-suggested &mdash; matched: '+m._catHits.map(h=>'<b>'+esc(h)+'</b>').join(', ');
+  return 'No keyword matched &mdash; pick a tag if you want one';
+}
+function saveWhrTags(){
+  S.cfg.whrCats=WHR_DEFAULT_CATS.map(d=>({
+    k:d.k,
+    kw:(document.getElementById('wt-kw-'+d.k).value||'').split(',').map(x=>x.trim()).filter(Boolean)
+  }));
+  S.cfg.whrCatsV=2;
+  saveCfg();
+  showToast('Keywords saved');
+}
+function resetWhrTags(){
+  if(!confirm('Reset all WHR keywords to the defaults?'))return;
+  delete S.cfg.whrCats;delete S.cfg.whrCatsV;
+  saveCfg();
+  render();
+  showToast('Keywords reset to defaults');
+}
+function updateCatChips(){
+  const m=S.modal;if(!m)return;
+  document.querySelectorAll('#m-cats .cat-chip').forEach(b=>b.classList.toggle('active',b.dataset.cat===m._cat));
+  const why=document.getElementById('m-cat-why');if(why)why.innerHTML=catWhy(m);
+}
+function setEntryCat(k){
+  const m=S.modal;if(!m)return;
+  m._cat=(m._cat===k)?'':k;
+  m._catManual=!!m._cat;
+  m._catHits=[];
+  updateCatChips();
+}
+function entryDescInput(){
+  const m=S.modal;if(!m||m._catManual)return;
+  const el=document.getElementById('m-desc');if(!el)return;
+  const sg=whrSuggest(el.value);
+  m._cat=sg.k;m._catHits=sg.hits;
+  updateCatChips();
+}
+function whrCollect(cid,from,to){
+  const out=[];
+  Object.keys(S.entries).forEach(k=>{
+    if(k.split('::')[0]!==cid)return;
+    (S.entries[k]||[]).forEach(e=>{
+      if(from&&e.date<from)return;
+      if(to&&e.date>to)return;
+      out.push(e);
+    });
+  });
+  out.sort((a,b)=>a.date.localeCompare(b.date));
+  return out;
+}
+function whrBuild(cid,from,to){
+  const items={},uncat=[];
+  whrCollect(cid,from,to).forEach(e=>{
+    const d=(e.desc||'').replace(/\s*\n\s*/g,' ').trim();
+    if(!d)return;
+    const k=e.cat||suggestCat(d);
+    if(!k){if(!uncat.includes(d))uncat.push(d);return;}
+    if(!items[k])items[k]=[];
+    if(!items[k].includes(d))items[k].push(d);
+  });
+  const lines=getWhrCats().map(c=>c.head+' : '+(items[c.k]&&items[c.k].length?items[c.k].join(', '):'N/A'));
+  if(uncat.length)lines.push('Uncategorized : '+uncat.join(', '));
+  return lines.join('\n\n');
+}
+function whrYmd(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+// Same week the rest of the app uses: Saturday -> Friday
+function whrWeekStart(ds){
+  const d=new Date(ds+'T00:00:00');
+  d.setDate(d.getDate()-((d.getDay()-6+7)%7));
+  return whrYmd(d);
+}
+function whrWeekEnd(ws){const d=new Date(ws+'T00:00:00');d.setDate(d.getDate()+6);return whrYmd(d);}
+function whrFmt(ds){return new Date(ds+'T00:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'});}
+function openWhr(cid){S.modal={type:'whr',cid};render();}
+function whrCopy(){
+  const val=document.getElementById('w-out').value;
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(val).then(()=>showToast('WHR comment copied')).catch(()=>fallbackCopy(val,'WHR comment copied'));
+  }else{fallbackCopy(val,'WHR comment copied');}
+}
 function openAddEntry(cid){S.mh=0.5;S.modal={type:'entry',cid};render();}
 function openQuickAdd(){
   if(!S.active.length){showToast('Add a customer first');return;}
@@ -2599,6 +2763,7 @@ function saveEntry(cid,eid,keepOpen){
   const date=document.getElementById('m-date').value;
   const hours=S.mh;
   const desc=document.getElementById('m-desc').value.trim();
+  const cat=(S.modal&&S.modal._cat)||'';
   if(!date)return;
   const dateParts=date.split('-');
   const entryYear=parseInt(dateParts[0]),entryMonth=parseInt(dateParts[1])-1;
@@ -2608,11 +2773,11 @@ function saveEntry(cid,eid,keepOpen){
     const idx=oldArr.findIndex(e=>e.id===eid);
     if(idx>=0){oldArr.splice(idx,1);setE(cid,S.year,S.month,oldArr);}
     const targetArr=getE(cid,entryYear,entryMonth);
-    targetArr.push({id:eid,date,hours,desc});
+    targetArr.push({id:eid,date,hours,desc,cat});
     setE(cid,entryYear,entryMonth,targetArr);
   } else {
     const targetArr=getE(cid,entryYear,entryMonth);
-    targetArr.unshift({id:uid(),date,hours,desc});
+    targetArr.unshift({id:uid(),date,hours,desc,cat});
     setE(cid,entryYear,entryMonth,targetArr);
   }
   saveEntries();
@@ -2829,7 +2994,7 @@ function timerAutoLog(cid,bill){
     }
   }
   const entryId=uid();
-  arr.unshift({id:entryId,date:d,hours:bill,desc:comment});
+  arr.unshift({id:entryId,date:d,hours:bill,desc:comment,cat:suggestCat(comment)});
   setE(cid,yr,mo,arr);
   saveEntries();
   showToast('⏱ Auto-logged '+bill+'h'+(comment?' · '+comment:''));
@@ -3826,7 +3991,7 @@ function exportXls(){
       (S.entries[k]||[]).forEach(e=>{
         if(xf.from&&e.date<xf.from)return;
         if(xf.to&&e.date>xf.to)return;
-        dataRows.push([e.date,cu.name,e.hours,e.desc||'']);
+        dataRows.push([e.date,cu.name,e.hours,e.desc||'',catLabel(e.cat)]);
       });
     });
   });
@@ -3838,13 +4003,13 @@ function exportXls(){
   const dataEndRow=dataStartRow+dataRows.length-1;
   const dayName=ds=>{const d=new Date(ds+'T00:00:00');return isNaN(d.getTime())?'':d.toLocaleDateString('en-US',{weekday:'long'});};
   const aoa=[
-    ['Date','Day','Customer','Hours','Description'],
-    ...dataRows.map(r=>[safeStr(r[0]),dayName(r[0]),safeStr(r[1]),safeNum(r[2]),safeStr(r[3])]),
+    ['Date','Day','Customer','Hours','Description','Category'],
+    ...dataRows.map(r=>[safeStr(r[0]),dayName(r[0]),safeStr(r[1]),safeNum(r[2]),safeStr(r[3]),safeStr(r[4])]),
     [],
-    ['TOTAL','','',{f:'SUM(D'+dataStartRow+':D'+dataEndRow+')'},'']
+    ['TOTAL','','',{f:'SUM(D'+dataStartRow+':D'+dataEndRow+')'},'','']
   ];
   const ws=XLSX.utils.aoa_to_sheet(aoa);
-  ws['!cols']=[{wch:14},{wch:12},{wch:24},{wch:8},{wch:44}];
+  ws['!cols']=[{wch:14},{wch:12},{wch:24},{wch:8},{wch:44},{wch:30}];
   const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,ws,'BillableHours');
   const from=xf.from?xf.from.slice(0,7):'';
