@@ -2029,11 +2029,12 @@ function renderModal(app){
       </div>
     </div>`;
   } else if(m.type==='whr'){
-    const wsStart=whrWeekStart(today()),wsEnd=whrWeekEnd(wsStart);
+    const wr=whrRange(),wsStart=wr.from,wsEnd=wr.to;
     inner=`<div class="modal" style="max-width:560px">
       <div class="modal-header"><h2>WHR Comments</h2><button class="btn-ghost" onclick="closeModal()">${ic.x}</button></div>
       <div class="field"><label>All entries of this week, consolidated by tag (editable)</label>
-        <textarea id="w-out" spellcheck="false" style="height:320px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;line-height:1.6">${esc(whrBuild(m.cid,wsStart,wsEnd))}</textarea></div>
+        <textarea id="w-out" spellcheck="false" style="height:320px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;line-height:1.6">${esc(whrBuild(m.cid,wsStart,wsEnd))}</textarea>
+        ${wr.trimmed?`<div class="field-hint" style="margin-top:6px">This week spans two months, so only ${whrFmt(wsStart)} &ndash; ${whrFmt(wsEnd)} is included (same as Copy weekly comments).</div>`:''}</div>
       <div class="modal-actions"><button class="btn-cancel-m" onclick="closeModal()">Close</button><button class="btn-ok-m" onclick="whrCopy()">Copy</button></div>
     </div>`;
   } else if(m.type==='revenue'){
@@ -2677,6 +2678,13 @@ function whrWeekStart(ds){
 }
 function whrWeekEnd(ws){const d=new Date(ws+'T00:00:00');d.setDate(d.getDate()+6);return whrYmd(d);}
 function whrFmt(ds){return new Date(ds+'T00:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'});}
+function whrRange(){
+  const t=today(),ws=whrWeekStart(t),we=whrWeekEnd(ws);
+  const mStart=t.slice(0,8)+'01';
+  const mEnd=whrYmd(new Date(parseInt(t.slice(0,4)),parseInt(t.slice(5,7)),0));
+  const from=ws<mStart?mStart:ws,to=we>mEnd?mEnd:we;
+  return {from,to,trimmed:(from!==ws||to!==we)};
+}
 function openWhr(cid){S.modal={type:'whr',cid};render();}
 function whrCopy(){
   const val=document.getElementById('w-out').value;
