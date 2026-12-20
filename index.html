@@ -379,6 +379,9 @@ svg.ic{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8;str
 .cat-chip.active{background:var(--cc,var(--blue));border-color:var(--cc,var(--blue));color:#fff}
 .cat-badge{display:inline-block;margin-top:4px;font-size:11px;font-weight:600;color:var(--cc,var(--blue));border:1px solid var(--cc,var(--blue));border-radius:99px;padding:1px 8px}
 .office-blur{filter:blur(7px);cursor:default;transition:filter .15s;user-select:none}
+.wc-btn.done{background:#dcfce7;border-color:#86efac;color:#166534}
+[data-theme="dark"] .wc-btn.done{background:#12351f;border-color:#2f7a48;color:#86efac}
+.wc-card.done{border-left:3px solid var(--green)!important}
 </style>
 </head>
 <body>
@@ -798,6 +801,7 @@ const ic={
   clipboard:'<svg class="ic" viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg>',
   excel:'<svg class="ic" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg>',
   office:'<svg class="ic" viewBox="0 0 24 24"><path d="M3 21h18"/><path d="M5 21V7l7-4 7 4v14"/><path d="M9 9h1"/><path d="M14 9h1"/><path d="M9 13h1"/><path d="M14 13h1"/><path d="M10 21v-4h4v4"/></svg>',
+  wand:'<svg class="ic" viewBox="0 0 24 24"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4"/><path d="M19 14v4"/><path d="M10 2v2"/><path d="M7 8H3"/><path d="M21 16h-4"/><path d="M11 3H9"/></svg>',
 };
 
 function today(){const d=new Date();return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}`}
@@ -1552,7 +1556,10 @@ ${renderTopNav()}
     <div class="acc-body ${S.accOpen.cust?"open":""}" id="body-cust">
       <div class="section-header" style="margin-bottom:1rem">
         <span style="font-weight:500;font-size:14px;color:var(--text-secondary)">Manage your customers</span>
-        <button class="btn-primary" onclick="openAddCustomer()">${ic.plus} Add customer</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end">
+          <button class="btn-secondary" onclick="openWhrAll()" title="Copy this week's hours and WHR comments for all customers">${ic.wand} Copy Weekly WHRs</button>
+          <button class="btn-primary" onclick="openAddCustomer()">${ic.plus} Add customer</button>
+        </div>
       </div>
       ${vc.length===0
         ?'<div class="empty-state" style="padding:3rem 0">No customers yet. Add your first customer to get started.</div>'
@@ -2036,6 +2043,24 @@ function renderModal(app){
         <textarea id="w-out" spellcheck="false" style="height:320px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;line-height:1.6">${esc(whrBuild(m.cid,wsStart,wsEnd))}</textarea>
         ${wr.trimmed?`<div class="field-hint" style="margin-top:6px">This week spans two months, so only ${whrFmt(wsStart)} &ndash; ${whrFmt(wsEnd)} is included (same as Copy weekly comments).</div>`:''}</div>
       <div class="modal-actions"><button class="btn-cancel-m" onclick="closeModal()">Close</button><button class="btn-ok-m" onclick="whrCopy()">Copy</button></div>
+    </div>`;
+  } else if(m.type==='whrall'){
+    const wd=whrAllData();S._whrAll=wd;
+    const isDone=c=>!!(S._whrDone&&S._whrDone[c.name]);
+    const doneN=wd.customers.filter(isDone).length;
+    const cards=wd.customers.map((c,i)=>`<div id="wc-card-${i}" class="wc-card${isDone(c)?' done':''}" style="border:1px solid var(--border);border-radius:var(--radius);padding:12px;margin-bottom:10px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px"><b>${esc(c.name)}</b><span style="display:flex;gap:6px"><button class="btn-ghost" style="font-size:12px;padding:4px 8px" onclick="whrEditReset(${i})" title="Discard your edits and regenerate this comment">Reset</button><button id="wc-btn-${i}" class="btn-secondary wc-btn${isDone(c)?' done':''}" onclick="whrCopyOne(${i})">${isDone(c)?'&#10003; Copied':ic.copy+' Copy comment'}</button></span></div>
+        <div style="font-size:12px;color:var(--text-secondary);margin-bottom:8px">${esc(c.days.join('  \u00B7  '))}</div>
+        <textarea spellcheck="false" oninput="whrEdit(${i},this.value)" style="height:250px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;line-height:1.55">${esc(c.comment)}</textarea>
+      </div>`).join('');
+    const zeroBox=wd.zero.length?`<div style="background:#fff7e6;border:1px solid #e2a23b;color:#6b4a0f;border-radius:var(--radius);padding:10px 12px;margin-bottom:12px;font-size:13px"><b>Month end &mdash; 0 billable hours for the below customers:</b><br>${wd.zero.map(esc).join('<br>')}</div>`:'';
+    inner=`<div class="modal" style="max-width:660px">
+      <div class="modal-header"><h2>Copy Weekly WHRs</h2><button class="btn-ghost" onclick="closeModal()">${ic.x}</button></div>
+      <div class="field-hint" style="margin-bottom:12px">All customers with entries this week (${whrFmt(wd.range.from)} &ndash; ${whrFmt(wd.range.to)}). The TXT file contains the daily hours and the WHR comment for each customer. You can edit any comment below (move text between tags or change the wording) before copying or downloading.</div>
+      ${wd.customers.length?`<div id="wc-count" style="font-size:12px;font-weight:600;color:var(--text-secondary);margin-bottom:10px">${doneN} of ${wd.customers.length} copied</div>`:''}
+      ${zeroBox}
+      ${cards||'<div class="empty-state" style="padding:1.5rem 0">No entries this week.</div>'}
+      <div class="modal-actions"><button class="btn-cancel-m" onclick="closeModal()">Close</button><button class="btn-ok-m" onclick="whrDownloadAll()">Download TXT</button></div>
     </div>`;
   } else if(m.type==='revenue'){
     const vc=visibleCustomers();
@@ -2656,14 +2681,17 @@ function whrCollect(cid,from,to){
   return out;
 }
 function whrBuild(cid,from,to){
-  const items={},uncat=[];
+  const items={},seen={},uncat=[],seenU={};
   whrCollect(cid,from,to).forEach(e=>{
     const d=(e.desc||'').replace(/\s*\n\s*/g,' ').trim();
     if(!d)return;
     const k=e.cat||suggestCat(d);
-    if(!k){if(!uncat.includes(d))uncat.push(d);return;}
-    if(!items[k])items[k]=[];
-    if(!items[k].includes(d))items[k].push(d);
+    d.split('+').map(x=>x.trim()).filter(Boolean).forEach(part=>{
+      const key=part.toLowerCase();
+      if(!k){if(!seenU[key]){seenU[key]=1;uncat.push(part);}return;}
+      if(!items[k]){items[k]=[];seen[k]={};}
+      if(!seen[k][key]){seen[k][key]=1;items[k].push(part);}
+    });
   });
   const lines=getWhrCats().map(c=>c.head+' : '+(items[c.k]&&items[c.k].length?items[c.k].join(', '):'N/A'));
   if(uncat.length)lines.push('Uncategorized : '+uncat.join(', '));
@@ -2684,6 +2712,81 @@ function whrRange(){
   const mEnd=whrYmd(new Date(parseInt(t.slice(0,4)),parseInt(t.slice(5,7)),0));
   const from=ws<mStart?mStart:ws,to=we>mEnd?mEnd:we;
   return {from,to,trimmed:(from!==ws||to!==we)};
+}
+// Last Mon-Fri day of the month (public holidays are not known to the app)
+function whrLastBillingDay(y,m0){
+  const d=new Date(y,m0+1,0);
+  while(d.getDay()===0||d.getDay()===6)d.setDate(d.getDate()-1);
+  return whrYmd(d);
+}
+function whrFmtH(h){return String(Math.round(h*100)/100);}
+function whrAllData(){
+  const wr=whrRange(),t=today();
+  const y=parseInt(t.slice(0,4)),m0=parseInt(t.slice(5,7))-1;
+  // month-end: we are in the week that contains the month's last billing day (or after it)
+  const monthEnd=t>=whrWeekStart(whrLastBillingDay(y,m0));
+  const DAYS=['SUN','MON','TUE','WED','THU','FRI','SAT'];
+  const customers=[],zero=[];
+  S.active.forEach(c=>{
+    if(monthEnd&&getE(c.id,y,m0).reduce((sum,e)=>sum+(parseFloat(e.hours)||0),0)===0)zero.push(c.name);
+    const entries=whrCollect(c.id,wr.from,wr.to);
+    if(!entries.length)return;
+    const byDate={};
+    entries.forEach(e=>{byDate[e.date]=(byDate[e.date]||0)+(parseFloat(e.hours)||0);});
+    const days=[];
+    const d=new Date(wr.from+'T00:00:00'),end=new Date(wr.to+'T00:00:00');
+    for(;d<=end;d.setDate(d.getDate()+1)){
+      const ds=whrYmd(d),dow=d.getDay(),h=byDate[ds]||0;
+      if((dow>=1&&dow<=5)||h>0)days.push(DAYS[dow]+' '+whrFmtH(h));
+    }
+    const edited=S._whrEdits&&S._whrEdits[c.name];
+    customers.push({name:c.name,days,comment:edited!=null?edited:whrBuild(c.id,wr.from,wr.to),edited:edited!=null});
+  });
+  return {range:wr,monthEnd,zero,customers};
+}
+function whrAllText(wd){
+  const parts=[];
+  if(wd.zero.length)parts.push('0 billable hours for the below customers:\n\n'+wd.zero.join('\n'));
+  wd.customers.forEach(c=>parts.push(c.name+'\n\n'+c.days.join('\n')+'\n\n'+c.comment));
+  return parts.length?parts.join('\n\n\n'):'No hours logged this week.';
+}
+function whrClip(text,msg){
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(()=>showToast(msg)).catch(()=>fallbackCopy(text,msg));
+  }else{fallbackCopy(text,msg);}
+}
+function openWhrAll(){S._whrEdits={};S._whrDone={};S.modal={type:'whrall'};render();}
+function whrUpdateDone(){
+  const cs=(S._whrAll&&S._whrAll.customers)||[];
+  let n=0;
+  cs.forEach((c,i)=>{
+    const done=!!(S._whrDone&&S._whrDone[c.name]);
+    if(done)n++;
+    const b=document.getElementById('wc-btn-'+i);
+    if(b){b.classList.toggle('done',done);b.innerHTML=done?'&#10003; Copied':ic.copy+' Copy comment';}
+    const card=document.getElementById('wc-card-'+i);
+    if(card)card.classList.toggle('done',done);
+  });
+  const el=document.getElementById('wc-count');
+  if(el)el.textContent=n+' of '+cs.length+' copied';
+}
+function whrEdit(i,val){const c=S._whrAll&&S._whrAll.customers[i];if(!c)return;if(!S._whrEdits)S._whrEdits={};S._whrEdits[c.name]=val;}
+function whrEditReset(i){const c=S._whrAll&&S._whrAll.customers[i];if(!c)return;if(S._whrEdits)delete S._whrEdits[c.name];render();}
+function whrCopyOne(i){
+  const c=S._whrAll&&S._whrAll.customers[i];if(!c)return;
+  whrClip(c.comment,'Comment copied');
+  if(!S._whrDone)S._whrDone={};
+  S._whrDone[c.name]=true;
+  whrUpdateDone();
+}
+function whrDownloadAll(){
+  const txt=whrAllText(whrAllData()).replace(/\n/g,'\r\n');
+  const blob=new Blob([txt],{type:'text/plain;charset=utf-8'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download='WHR-'+today()+'.txt';
+  document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
+  showToast('TXT downloaded');
 }
 function openWhr(cid){S.modal={type:'whr',cid};render();}
 function whrCopy(){
